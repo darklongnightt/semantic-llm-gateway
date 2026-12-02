@@ -1,0 +1,15 @@
+cat <<'EOF' > .gitignore
+# Binaries & build artifacts
+bin/
+*.exe
+*.test
+*.out
+
+# Environment & secrets
+.env
+.env.*
+
+# macOS / IDEs
+.DS_Store
+.idea/
+EOF
