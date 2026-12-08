@@ -25,6 +25,7 @@ Enforce strict inward dependency inversion (no import cycles):
 - **Interface vs. concrete naming:** Prefix interfaces with `I` and drop the `I` for concrete structs (e.g., port interface `IUserRepo` -> adapter struct `UserRepo`; `IGatewayService` -> `GatewayService`).
 - **1-to-1 test files:** Pair every `<name>.go` containing functions/methods with `<name>_test.go` in the same package (unit tests strictly for `<name>.go`). Put DB/Docker integration tests in `<name>_integration_test.go` with `//go:build integration`.
 - **Mocking (`mockgen`):** Place `//go:generate go run go.uber.org/mock/mockgen -source=<file>.go -destination=mocks/mock_<file>.go -package=mocks` on port interface files in `internal/service/`. Regenerate via `go generate ./...` whenever a port changes.
+- **Migrations (`golang-migrate`):** Use paired `<NNN>_<descriptive_action>.up.sql` and `.down.sql` files (one table/seed per pair) with idempotent SQL.
 
 ## Testing Rules
 - **Unit tests:** MUST use Go table-driven tests (`tests := []struct{ name string; ... }`) with `t.Run(tc.name, ...)` and `internal/service/mocks`:
