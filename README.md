@@ -16,6 +16,7 @@ Key capabilities in the gateway design:
 
 - Go (`1.23+`, module uses `1.27.4`)
 - Docker and Docker Compose
+- [Ollama](https://ollama.com) (`brew install ollama`) for local inference (default `LLM_PROVIDER=ollama`), or a `GEMINI_API_KEY` / `GROQ_API_KEY` for cloud routing
 
 ## Getting Started
 
@@ -40,13 +41,32 @@ Key capabilities in the gateway design:
    make migrate
    ```
 
-5. **Start the gateway and verify health:**
+5. **Start local Ollama and pull the default model** (skip if using `LLM_PROVIDER=gemini` or `groq` in `.env`):
    ```zsh
-   make run
+   make ollama
+   ```
+
+6. **Start the gateway and verify health:**
+   ```zsh
+   make start
    ```
    In another terminal:
    ```zsh
    curl -i http://localhost:8080/healthz
+   ```
+
+7. **Call `/v1/chat/completions`:**
+   Non-streaming JSON:
+   ```zsh
+   curl -s http://localhost:8080/v1/chat/completions \
+     -H "Content-Type: application/json" \
+     -d '{"messages":[{"role":"user","content":"Say hello in one sentence."}]}'
+   ```
+   Streaming SSE (`stream: true`):
+   ```zsh
+   curl -N http://localhost:8080/v1/chat/completions \
+     -H "Content-Type: application/json" \
+     -d '{"stream":true,"messages":[{"role":"user","content":"Say hello in one sentence."}]}'
    ```
 
 ## Make Commands
@@ -58,6 +78,14 @@ Key capabilities in the gateway design:
 | `make down` | Stop and remove the Docker Compose containers. |
 | `make migrate` | Apply all pending `*.up.sql` migrations in `migrations/` via `golang-migrate`. |
 | `make migrate-down` | Roll back the most recent migration (`down 1`). |
+| `make ollama` | Start local `ollama serve` if not already running and pull `OLLAMA_MODEL` (default `qwen3.5:4b`). |
 | `make gen` | Regenerate `mockgen` mocks (`go generate ./...`). |
-| `make run` | Run the gateway locally (`go run ./cmd/gateway`). |
+| `make start` | Run the gateway locally (`go run ./cmd/gateway`). |
 | `make test` | Run `go vet ./...` and `go test -race ./...`. |
+
+## Endpoints
+
+| Method & Path | Description |
+| :--- | :--- |
+| `GET /healthz` | Checks PostgreSQL connectivity (`pgxpool.Ping` via `IHealthService`). Returns `200 OK` (`{"status":"ok"}`) when healthy or `503 Service Unavailable` (`{"status":"unavailable"}`) on failure. |
+| `POST /v1/chat/completions` | OpenAI-compatible chat completion endpoint supporting both JSON and `stream: true` SSE responses. Validates the request (4 MiB body limit, non-empty `messages`, falls back to the configured default model) and forwards to the active `LLM_PROVIDER` (`ollama`, `gemini`, or `groq`). |
