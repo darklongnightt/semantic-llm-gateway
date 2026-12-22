@@ -6,17 +6,17 @@ Read `docs/rfc/001-gateway-architecture.md` before making architectural changes.
 
 ## Hexagonal Architecture (Ports & Adapters) & Folder Structure
 Enforce strict inward dependency inversion (no import cycles):
-- `cmd/gateway/main.go`: Composition root only (wires config, DB pool, outbound adapters, core services, inbound HTTP handlers, graceful shutdown).
-- `internal/model/`: Core domain structs and sentinel errors (`ErrBudgetExceeded`, `ErrCircuitOpen`, etc.). Zero imports of other `internal/` packages.
+- `cmd/gateway/`: Composition root (`main.go` wires DB pool, outbound adapters, core services, inbound HTTP handlers, graceful shutdown; `config.go` loads env configuration).
+- `internal/model/`: Core domain structs, sentinel errors (`ErrBudgetExceeded`, `ErrCircuitOpen`, etc.), and cross-layer error types (e.g., `ProviderError`) so `handler` and `service` never import `repo` or `provider`. Zero imports of other `internal/` packages.
 - `internal/service/` **(Application Core + Ports)**:
   - Defines **Inbound Ports** (e.g., `IGatewayService`) and **Outbound Ports** (e.g., `ITenantRepo`, `ICacheRepo`, `IAuditRepo`, `ILLMProvider`, `IEmbedder`) as consumer-owned interfaces.
   - Implements core orchestration (`GatewayService`) using domain helpers (`router`, `resilience`, `security`, `telemetry`).
   - **STRICT RULE:** `internal/service` MUST NEVER import `internal/handler`, `internal/repo`, `internal/provider`, `pgx`, or HTTP transport packages.
-- `internal/handler/` **(Inbound / Driving Adapter)**: `net/http` routers and handlers. Parse/validate requests, invoke `service` inbound ports ONLY, map domain errors to HTTP status/SSE responses. Never import `internal/repo` or `internal/provider`.
+- `internal/handler/` **(Inbound / Driving Adapter)**: `net/http` routers and handlers. All HTTP endpoints (including pass-through routes like `/v1/chat/completions`) MUST live here and flow `handler -> service -> repo/provider`—do NOT create separate inbound packages (e.g., `internal/proxy/`) or bypass `internal/service/`. Parse/validate requests, invoke `service` inbound ports ONLY, map domain errors to HTTP status/SSE responses. Never import `internal/repo` or `internal/provider`.
 - `internal/repo/` **(Outbound / Driven Adapter)**: PostgreSQL + `pgvector` (`pgx/v5`) structs (`TenantRepo`, `CacheRepo`, `AuditRepo`) implicitly satisfying `service` repo ports.
 - `internal/provider/` **(Outbound / Driven Adapter)**: External AI client structs (`OllamaProvider`, `GeminiProvider`, `GroqProvider`, `OllamaEmbedder`) implicitly satisfying `service` provider ports.
 - `internal/router/`, `internal/resilience/`, `internal/security/`, `internal/telemetry/`: Core domain engines (complexity scorer, 3-state circuit breakers, PII/secret redactor, Prometheus/OTel metrics).
-- `internal/utils/`: Pure, stateless helpers in package `utils` with contextual filenames (`hash.go`, `http.go`, `redact.go`, `tokens.go`). Must only import Go stdlib (or `internal/model` if strictly needed).
+- `internal/utils/`: Globally shared, pure, stateless helpers in package `utils` with contextual filenames (`hash.go`, `http.go`, `redact.go`, `tokens.go`). Must only import Go stdlib (or `internal/model` if strictly needed).
 - `migrations/` & `docs/rfc/`: Numbered SQL migrations and architecture RFCs.
 
 ## Conventions & Craftsmanship
@@ -26,6 +26,7 @@ Enforce strict inward dependency inversion (no import cycles):
 - **1-to-1 test files:** Pair every `<name>.go` containing functions/methods with `<name>_test.go` in the same package (unit tests strictly for `<name>.go`). Put DB/Docker integration tests in `<name>_integration_test.go` with `//go:build integration`.
 - **Mocking (`mockgen`):** Place `//go:generate go run go.uber.org/mock/mockgen -source=<file>.go -destination=mocks/mock_<file>.go -package=mocks` on port interface files in `internal/service/`. Regenerate via `go generate ./...` whenever a port changes.
 - **Migrations (`golang-migrate`):** Use paired `<NNN>_<descriptive_action>.up.sql` and `.down.sql` files (one table/seed per pair) with idempotent SQL.
+- **Shared helpers (`internal/utils`):** Place reusable, stateless helpers (JSON/SSE framing, error mapping, hashing, redaction, token math) in `internal/utils/<context>.go` rather than duplicating them across handlers or adapters.
 
 ## Testing Rules
 - **Unit tests:** MUST use Go table-driven tests (`tests := []struct{ name string; ... }`) with `t.Run(tc.name, ...)` and `internal/service/mocks`:

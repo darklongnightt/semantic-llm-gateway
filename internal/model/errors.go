@@ -1,6 +1,9 @@
 package model
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 var (
 	ErrUnauthorized        = errors.New("unauthorized")
@@ -13,3 +16,24 @@ var (
 	ErrInvalidRequest      = errors.New("invalid request")
 	ErrServiceUnavailable  = errors.New("service unavailable")
 )
+
+// ProviderError represents a structured HTTP error returned by an upstream LLM provider.
+type ProviderError struct {
+	Provider   string
+	StatusCode int
+	Message    string
+	Type       string
+	Code       string
+	Err        error
+}
+
+func (e *ProviderError) Error() string {
+	if e.Message != "" {
+		return fmt.Sprintf("%s upstream error (status %d): %s", e.Provider, e.StatusCode, e.Message)
+	}
+	return fmt.Sprintf("%s upstream error (status %d)", e.Provider, e.StatusCode)
+}
+
+func (e *ProviderError) Unwrap() error {
+	return e.Err
+}

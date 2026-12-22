@@ -12,3 +12,4 @@ bin/
 # macOS / IDEs
 .DS_Store
 .idea/
+.local/

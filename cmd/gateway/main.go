@@ -15,21 +15,11 @@ import (
 	"time"
 
 	"github.com/darklongnightt/semantic-llm-gateway/internal/handler"
+	"github.com/darklongnightt/semantic-llm-gateway/internal/provider"
 	"github.com/darklongnightt/semantic-llm-gateway/internal/repo"
 	"github.com/darklongnightt/semantic-llm-gateway/internal/service"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
-
-type config struct {
-	Port             string
-	LogLevel         string
-	PostgresHost     string
-	PostgresPort     string
-	PostgresUser     string
-	PostgresPassword string
-	PostgresDB       string
-	PostgresSSLMode  string
-}
 
 func main() {
 	cfg := loadConfig()
@@ -55,8 +45,16 @@ func run(cfg config, logger *slog.Logger) error {
 	healthSvc := service.NewHealthService(healthRepo)
 	healthHandler := handler.NewHealthHandler(healthSvc, logger)
 
+	llmProvider, defaultModel, err := initProvider(cfg)
+	if err != nil {
+		return err
+	}
+	chatSvc := service.NewChatService(llmProvider, defaultModel)
+	chatHandler := handler.NewChatHandler(chatSvc, logger)
+
 	mux := http.NewServeMux()
 	healthHandler.RegisterRoutes(mux)
+	chatHandler.RegisterRoutes(mux)
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
@@ -126,24 +124,17 @@ func initDBPool(ctx context.Context, cfg config) (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
-func loadConfig() config {
-	return config{
-		Port:             envOrDefault("PORT", "8080"),
-		LogLevel:         envOrDefault("LOG_LEVEL", "info"),
-		PostgresHost:     envOrDefault("POSTGRES_HOST", "localhost"),
-		PostgresPort:     envOrDefault("POSTGRES_PORT", "5432"),
-		PostgresUser:     envOrDefault("POSTGRES_USER", "gateway"),
-		PostgresPassword: envOrDefault("POSTGRES_PASSWORD", "gateway"),
-		PostgresDB:       envOrDefault("POSTGRES_DB", "semantic_gateway"),
-		PostgresSSLMode:  envOrDefault("POSTGRES_SSLMODE", "disable"),
+func initProvider(cfg config) (service.ILLMProvider, string, error) {
+	switch strings.ToLower(strings.TrimSpace(cfg.LLMProvider)) {
+	case "", "ollama":
+		return provider.NewOllamaProvider(cfg.Ollama), cfg.Ollama.DefaultModel, nil
+	case "gemini":
+		return provider.NewOpenAIProvider(cfg.Gemini), cfg.Gemini.DefaultModel, nil
+	case "groq":
+		return provider.NewOpenAIProvider(cfg.Groq), cfg.Groq.DefaultModel, nil
+	default:
+		return nil, "", fmt.Errorf("unsupported LLM_PROVIDER %q", cfg.LLMProvider)
 	}
-}
-
-func envOrDefault(key, fallback string) string {
-	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
-		return v
-	}
-	return fallback
 }
 
 func parseLogLevel(raw string) slog.Level {
